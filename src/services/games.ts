@@ -1,0 +1,182 @@
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentOS, EXECUTABLE_OS, isTauriApp } from '@/constants/constants';
+import type { Game, GameExecutable, LaunchTarget } from '@/types/types';
+import { t } from '@/i18n';
+import { useStore } from '@/composables/store';
+
+const ILLEGAL_PATH_CHARS = ['>', '<', ':', '"', '|', '?', '*'];
+
+function isValidPath(name: string) {
+    return !ILLEGAL_PATH_CHARS.some(char => name.includes(char));
+}
+
+const currentOS = getCurrentOS();
+const sep = currentOS === EXECUTABLE_OS.WINDOWS ? '\\' : '/';
+
+/**
+ * Picks the executable Dquseter should impersonate for a game.
+ * Prefers a non-launcher executable for the current OS; falls back to any
+ * valid executable (Discord sometimes only registers the win32 name).
+ */
+export function pickExecutable(game: Game): GameExecutable | null {
+    const valid = (game.executables ?? []).filter(e => e?.name && isValidPath(e.name));
+    const forOS = valid.filter(e => e.os === currentOS);
+    const pool = forOS.length > 0 ? forOS : valid;
+    return pool.find(e => !e.is_launcher) ?? pool[0] ?? null;
+}
+
+/** True when the game has an executable Dquseter can launch on this OS. */
+export function isLaunchable(game: Game): boolean {
+    return (game.executables ?? []).some(
+        e => e?.name && e.os === currentOS && !e.is_launcher && isValidPath(e.name),
+    );
+}
+
+export function toLaunchTarget(exe: GameExecutable): LaunchTarget {
+    const sections = exe.name.split(/\\|\//).filter(Boolean);
+    const filename = sections[sections.length - 1] ?? exe.name;
+    return {
+        path: sections.slice(0, -1).join(sep),
+        filename,
+        segments: sections.length,
+        raw: exe.name,
+    };
+}
+
+export interface LaunchResult {
+    pid: number;
+    filename: string;
+}
+
+/** Creates (or refreshes) the dummy executable and launches it. */
+export type WindowMode = 'visible' | 'minimized' | 'hidden';
+
+export async function launchGame(game: Game, opts: { windowMode?: WindowMode } = {}): Promise<LaunchResult> {
+    if (!isTauriApp()) {
+        throw new Error(t('error.notApp'));
+    }
+    const exe = pickExecutable(game);
+    if (!exe) {
+        throw new Error(t('error.noExe', { name: game.name }));
+    }
+    const target = toLaunchTarget(exe);
+    const appId = Number(game.id);
+
+    try {
+        await invoke('create_fake_game', {
+            path: target.path,
+            executable_name: target.filename,
+            path_len: target.segments,
+            app_id: appId,
+            display_name: game.name,
+        });
+    } catch (err) {
+        // The file may already exist and be locked by a previous run; try launching anyway.
+        console.warn('create_fake_game failed, trying to launch existing file', err);
+    }
+
+    const pid = await invoke<number>('run_background_process', {
+        name: game.name,
+        path: target.path,
+        executable_name: target.filename,
+        path_len: target.segments,
+        app_id: appId,
+        window_mode: opts.windowMode ?? 'visible',
+    });
+
+    return { pid, filename: target.filename };
+}
+
+export async function stopGame(pid: number, filename: string) {
+    if (pid > 0) {
+        await invoke('stop_game_pid', { pid });
+    } else {
+        // PID unknown (macOS app bundles) – fall back to stopping by name.
+        await invoke('stop_process', { exec_name: filename });
+    }
+}
+
+export async function isGameRunning(pid: number): Promise<boolean> {
+    if (pid <= 0 || !isTauriApp()) return true;
+    return invoke<boolean>('is_game_pid_running', { pid });
+}
+
+export async function stopAllGames() {
+    if (!isTauriApp()) return;
+    await invoke('stop_all_games');
+}
+
+export async function setKeepAwake(enabled: boolean) {
+    if (!isTauriApp()) return;
+    try {
+        await invoke('set_keep_awake', { enabled });
+    } catch (err) {
+        console.warn('set_keep_awake failed', err);
+    }
+}
+
+const CDN = 'https://cdn.discordapp.com/app-icons';
+
+export function gameIconUrl(game: Game, size = 64): string | null {
+    return game.icon_hash ? `${CDN}/${game.id}/${game.icon_hash}.png?size=${size}` : null;
+}
+
+export function gameCoverUrl(game: Game, size = 512): string | null {
+    return game.cover_image_hash ? `${CDN}/${game.id}/${game.cover_image_hash}.png?size=${size}` : null;
+}
+
+/** Deterministic gradient for games without artwork. */
+export function gameGradient(game: Game): string {
+    let h = 0;
+    for (const ch of game.id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    return `linear-gradient(135deg, hsl(${h} 55% 32%), hsl(${(h + 60) % 360} 50% 18%))`;
+}
+
+export const THEME_LABELS: Record<string, string> = {
+    'Action': '액션',
+    'Fantasy': '판타지',
+    'Science fiction': 'SF',
+    'Horror': '호러',
+    'Comedy': '코미디',
+    'Survival': '생존',
+    'Open world': '오픈월드',
+    'Sandbox': '샌드박스',
+    'Kids': '키즈',
+    'Historical': '역사',
+    'Mystery': '미스터리',
+    'Warfare': '전쟁',
+    'Party': '파티',
+    'Stealth': '잠입',
+    'Business': '경영',
+    'Drama': '드라마',
+    'Educational': '교육',
+    'Thriller': '스릴러',
+    'Romance': '로맨스',
+    'Non-fiction': '논픽션',
+};
+
+/** Genre label in the current language (Discord's themes are English already). */
+export function themeLabel(theme: string): string {
+    return useStore().settings.value.language === 'ko' ? THEME_LABELS[theme] ?? theme : theme;
+}
+
+export const ADULT_THEMES = ['Erotic'];
+
+export function isAdult(game: Game) {
+    return (game.themes ?? []).some(t => ADULT_THEMES.includes(t));
+}
+
+export function formatDuration(totalSeconds: number): string {
+    const s = Math.max(0, Math.floor(totalSeconds));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+    return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+export function formatHours(totalSeconds: number): string {
+    const hours = totalSeconds / 3600;
+    if (hours < 1) return t('unit.min', { n: Math.floor(totalSeconds / 60) });
+    return t('unit.hour', { n: hours.toFixed(hours < 10 ? 1 : 0) });
+}

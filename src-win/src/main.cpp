@@ -17,7 +17,7 @@ P_ShellExecuteW f_ShellExecuteW;
 P_CreateFontW f_CreateFontW;
 P_DeleteObject f_DeleteObject;
 
-wchar_t g_szGameName[256] = L"Discord Quest Completer";
+wchar_t g_szGameName[256] = L"Dquseter";
 const wchar_t* GITHUB_URL = L"https://github.com/markterence/discord-quest-completer";
 NOTIFYICONDATAW nid = { 0 };
 HFONT hFontTitle = NULL, hFontText = NULL;
@@ -49,10 +49,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
         hFontTitle = f_CreateFontW(22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
         hFontText = f_CreateFontW(18, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
 
-        HWND h1 = CreateWindowExW(0, L"STATIC", L"Discord Quest Completer", WS_VISIBLE | WS_CHILD | SS_CENTER, 0, 20, 400, 25, hWnd, NULL, NULL, NULL);
+        HWND h1 = CreateWindowExW(0, L"STATIC", L"Dquseter", WS_VISIBLE | WS_CHILD | SS_CENTER, 0, 20, 400, 25, hWnd, NULL, NULL, NULL);
         HWND h2 = CreateWindowExW(0, L"STATIC", g_szGameName, WS_VISIBLE | WS_CHILD | SS_CENTER, 0, 55, 400, 25, hWnd, NULL, NULL, NULL);
-        HWND h3 = CreateWindowExW(0, L"STATIC", L"This program is part of the Discord Quest Completer", WS_VISIBLE | WS_CHILD | SS_CENTER, 10, 100, 380, 40, hWnd, NULL, NULL, NULL);
-        HWND h4 = CreateWindowExW(0, L"BUTTON", L"View on GitHub", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 125, 150, 150, 35, hWnd, (HMENU)ID_BTN_GITHUB, NULL, NULL);
+        HWND h3 = CreateWindowExW(0, L"STATIC", L"Dquseter dummy game runner (based on Discord Quest Completer)", WS_VISIBLE | WS_CHILD | SS_CENTER, 10, 100, 380, 40, hWnd, NULL, NULL, NULL);
+        HWND h4 = CreateWindowExW(0, L"BUTTON", L"Original project", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 125, 150, 150, 35, hWnd, (HMENU)ID_BTN_GITHUB, NULL, NULL);
 
         SendMessageW(h1, WM_SETFONT, (WPARAM)hFontTitle, TRUE);
         SendMessageW(h2, WM_SETFONT, (WPARAM)hFontText, TRUE);
@@ -156,13 +156,23 @@ extern "C" void mainEntryPoint() {
     WNDCLASSW wc = { 0 };
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInst;
-    wc.lpszClassName = L"DQCTray";
+    wc.lpszClassName = L"DquseterTray";
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClassW(&wc);
 
     HWND hWnd = f_CreateWindowExW(0, wc.lpszClassName, g_szGameName, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, 415, 240, NULL, NULL, hInst, NULL);
-    ShowWindow(hWnd, SW_SHOWNORMAL);
+    // Window mode chosen in Dquseter settings:
+    //   --hidden    : no window at all, only the tray icon (background mode)
+    //   --minimized : minimized to the taskbar without stealing focus
+    //   (default)   : normal visible window
+    if (FindStringW(lpCmdLine, L"--hidden")) {
+        // Never shown; double-click the tray icon to reveal it.
+    } else if (FindStringW(lpCmdLine, L"--minimized")) {
+        ShowWindow(hWnd, SW_SHOWMINNOACTIVE);
+    } else {
+        ShowWindow(hWnd, SW_SHOWNORMAL);
+    }
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0)) {

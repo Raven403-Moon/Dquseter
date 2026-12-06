@@ -26,3 +26,11 @@ export function getCurrentOS(): string {
 export function isMacOS(): boolean {
     return getCurrentOS() === EXECUTABLE_OS.DARWIN;
 }
+/**
+ * True when running inside the Dquseter desktop app (Tauri).
+ * In a normal browser (e.g. `pnpm dev` preview) there is no backend,
+ * so dummy games cannot be created or launched.
+ */
+export function isTauriApp(): boolean {
+    return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}

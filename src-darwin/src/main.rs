@@ -11,7 +11,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            title: "Discord Quest Completer".to_string(),
+            title: "Dquseter".to_string(),
         }
     }
 }

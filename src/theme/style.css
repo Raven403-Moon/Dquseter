@@ -1,1 +1,135 @@
 @import "tailwindcss";
+
+/* Discord-like dark palette used across Dquseter */
+@theme {
+  --color-dq-bg: #313338;
+  --color-dq-bg-2: #2b2d31;
+  --color-dq-bg-3: #1e1f22;
+  --color-dq-card: #2b2d31;
+  --color-dq-elev: #383a40;
+  --color-dq-hover: #3f4147;
+  --color-dq-border: #3f4147;
+  --color-dq-text: #dbdee1;
+  --color-dq-strong: #ffffff;
+  --color-dq-panel-dark: #232428;
+  --color-dq-scroll: #1a1b1e;
+  --color-dq-muted: #949ba4;
+  --color-dq-faint: #6d6f78;
+  --color-dq-blurple: #5865f2;
+  --color-dq-blurple-hover: #4752c4;
+  --color-dq-link: #00a8fc;
+  --color-dq-quest: #949cf7;
+  --color-dq-green: #23a55a;
+  --color-dq-red: #da373c;
+  --color-dq-yellow: #f0b232;
+  --color-dq-secondary: #4e5058;
+  --color-dq-secondary-hover: #6d6f78;
+
+  --font-sans: "gg sans", "Pretendard", "Noto Sans KR", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
+}
+
+/* Light theme: same tokens, Discord light palette */
+html.light {
+  color-scheme: light;
+  --color-dq-bg: #ffffff;
+  --color-dq-bg-2: #f2f3f5;
+  --color-dq-bg-3: #e3e5e8;
+  --color-dq-card: #f2f3f5;
+  --color-dq-elev: #d4d7dc;
+  --color-dq-hover: #e0e1e5;
+  --color-dq-border: #d4d7dc;
+  --color-dq-text: #313338;
+  --color-dq-strong: #060607;
+  --color-dq-muted: #5c5e66;
+  --color-dq-faint: #80848e;
+  --color-dq-quest: #4752c4;
+  --color-dq-link: #006ce7;
+  --color-dq-secondary: #6d6f78;
+  --color-dq-secondary-hover: #4e5058;
+  --color-dq-panel-dark: #ebedef;
+  --color-dq-scroll: #c4c9ce;
+}
+
+html {
+  color-scheme: dark;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-dq-bg);
+  color: var(--color-dq-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+select,
+textarea {
+  user-select: text;
+}
+
+@layer base {
+/* Thin Discord-style scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-dq-scroll) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-dq-scroll);
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+}
+
+/* Reusable component classes (Tailwind v4 needs @utility to @apply them) */
+@utility dq-btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 h-10 text-[15px] font-medium transition-colors duration-150 select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility dq-btn-primary {
+    @apply dq-btn bg-dq-blurple text-white hover:bg-dq-blurple-hover;
+}
+
+@utility dq-btn-secondary {
+    @apply dq-btn bg-dq-secondary/70 text-white hover:bg-dq-secondary-hover;
+}
+
+@utility dq-btn-danger {
+    @apply dq-btn bg-dq-red text-white hover:bg-[#a12828];
+}
+
+@utility dq-btn-success {
+    @apply dq-btn bg-dq-green text-white hover:bg-[#1a8a49];
+}
+
+@utility dq-input {
+    @apply w-full rounded-lg bg-dq-bg-3 px-3 h-10 text-[15px] text-dq-text placeholder:text-dq-faint outline-none focus:ring-2 focus:ring-dq-blurple/70;
+}
+
+@utility dq-panel {
+    @apply rounded-xl bg-dq-bg-2 border border-white/5;
+}
+
+@utility scrollbar-none {
+    scrollbar-width: none;
+    &::-webkit-scrollbar {
+        display: none;
+    }
+}
+
+@utility dq-label {
+    @apply text-xs font-bold uppercase tracking-wide text-dq-muted;
+}

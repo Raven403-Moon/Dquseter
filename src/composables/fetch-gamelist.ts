@@ -1,166 +1,88 @@
-import { Game } from '@/types/types';
-import { fetch, ClientOptions } from '@tauri-apps/plugin-http';
-import { tryOnMounted, useAsyncState } from '@vueuse/core';
-import { ref, watch } from 'vue';
-import { message } from '@tauri-apps/plugin-dialog'; 
+import type { Game } from '@/types/types';
 import { invoke } from '@tauri-apps/api/core';
+import { createGlobalState } from '@vueuse/core';
+import { computed, ref, shallowRef } from 'vue';
 import { useGlobalState } from './app-state';
+import { isTauriApp } from '@/constants/constants';
+import { t } from '@/i18n';
 
-export function useFetchGameList() {
-    const { addLog } = useGlobalState();
-    async function fetchGameListGHMirror() {
-        addLog('Fetching game list from GitHub mirror...'); 
-        const response = await invoke('fetch_gamelist_gh_mirror');
-        return response as Game[] | unknown[] | undefined;
+export type GameListSource = 'mirror' | 'discord' | 'bundled' | null;
+
+function isValidGameList(data: unknown): data is Game[] {
+    return Array.isArray(data) && !!data[0] && 'name' in data[0] && 'executables' in data[0];
+}
+
+function parse(data: unknown): unknown {
+    if (data instanceof ArrayBuffer) {
+        data = new TextDecoder().decode(data);
     }
-    async function fetchGameListFromDiscord (){
-        addLog('Fetching game list directly from discord...'); 
-        const response = await invoke('fetch_gamelist_from_discord');
-        return response as Game[] | unknown[] | undefined;
-    };
+    if (typeof data === 'string') {
+        try {
+            return JSON.parse(data);
+        } catch {
+            return null;
+        }
+    }
+    return data;
+}
 
-    // const fetchBundledGameList = fetch(window.location.origin+'/gamelist.json', { method: 'GET' });
+/**
+ * Global detectable-game list. Order of preference:
+ * GitHub mirror → Discord API → bundled `gamelist.json`.
+ */
+export const useGameDB = createGlobalState(() => {
+    const { addLog } = useGlobalState();
 
-    const { 
-        state: gameListGHMirror,
-        error: errorGH,
-        isReady: isReadyGH,
-        execute: executeGH,
-        isLoading: isLoadingGH
-    } = useAsyncState<Game[] | unknown[] | undefined>(fetchGameListGHMirror, [], {
-            immediate: false,
-            resetOnExecute: true,
-        });
-    const { 
-        state: gameListFromDiscord, 
-        error: errorDiscord,
-        isReady: isReadyDiscord,
-        execute: executeDiscord,
-        isLoading: isLoadingDiscord
-    } = useAsyncState(fetchGameListFromDiscord, [], {
-        immediate: false,
-        resetOnExecute: true,
-    });
-    const { 
-        state: bundledGameList,
-        error: errorBundled,
-        isReady: isReadyBundled,
-        execute: executeBundled,
-        isLoading: isLoadingBundled
-    } = useAsyncState(() => {
-        const result = import('../assets/gamelist.json').then(res=>res.default);
-        addLog('Fetching bundled game list for fallback...');
-        return result;
-    }, [], {
-        immediate: false,
-        resetOnExecute: true,
-    });
-
+    const gameDB = shallowRef<Game[]>([]);
+    const source = ref<GameListSource>(null);
+    const isLoading = ref(false);
+    const loadingStep = ref('');
     const fetchError = ref<string | null>(null);
 
-    const gameDB = ref<Game[]>([]);
-
-    const allFetchDone = ref(false);
-
-    function isValidGameList(data: any): boolean {
-        return Array.isArray(data) && data[0] && 'aliases' in data[0] && 'name' in data[0] && 'executables' in data[0];
-    }
-
-    watch(() => isReadyGH.value, async (newVal) => {
-        addLog('debug','isReadyGH: ' + newVal); 
+    const gameById = computed(() => {
+        const map = new Map<string, Game>();
+        for (const g of gameDB.value) map.set(g.id, g);
+        return map;
     });
 
-    watch(() => isReadyDiscord.value, async (newVal) => {
-        addLog('debug','isReadyDiscord: ' + newVal);
-    })
-    
-    watch(() => isReadyBundled.value, async (newVal) => {
-        addLog('debug','isReadyBundled: ' + newVal); 
-    });
-
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    async function fetchGameList() { 
-        allFetchDone.value = false;
-        addLog('Fetching game list...');
-        // try fetching from the Github mirror first, then Discord. Use bundled as fallback.
+    async function tryInvoke(command: string): Promise<Game[] | null> {
+        if (!isTauriApp()) return null;
         try {
-           await Promise.all([executeGH(), executeBundled()]);
-        } catch {
-            addLog('error', 'Error executing fetch for GitHub mirror or bundled game list.');
+            const data = parse(await invoke(command));
+            return isValidGameList(data) ? data : null;
+        } catch (err) {
+            addLog('error', `${command} failed: ${String(err)}`);
+            return null;
         }
+    }
 
-        if (errorGH.value) { 
-            fetchError.value = 'Error fetching game list from GitHub mirror.';
-            addLog('error','Error fetching game list from GitHub mirror');
-            await executeDiscord();
-            if (errorDiscord.value) {
-                fetchError.value = 'Error fetching game list from Discord.';
-                addLog('error','Error fetching game list from Discord:');
-                if (errorBundled.value) {
-                    fetchError.value = 'Error fetching bundled game list.';
-                    addLog('error','Error fetching bundled game list:');
-                }
+    async function fetchGameList() {
+        if (isLoading.value) return;
+        isLoading.value = true;
+        fetchError.value = null;
+        try {
+            loadingStep.value = t('gamelist.loadingMirror');
+            let list = await tryInvoke('fetch_gamelist_gh_mirror');
+            if (list) {
+                source.value = 'mirror';
+            } else {
+                loadingStep.value = t('gamelist.loadingDiscord');
+                list = await tryInvoke('fetch_gamelist_from_discord');
+                if (list) source.value = 'discord';
             }
+            if (!list) {
+                loadingStep.value = t('gamelist.loadingBundled');
+                fetchError.value = isTauriApp() ? t('gamelist.fallback') : null;
+                list = (await import('../assets/gamelist.json')).default as unknown as Game[];
+                source.value = 'bundled';
+            }
+            gameDB.value = list;
+            addLog(`Game list loaded (${source.value}): ${list.length} entries`);
+        } finally {
+            isLoading.value = false;
+            loadingStep.value = '';
         }
-        // silently log error for bundled, as it's the last resort.
-        if (errorBundled.value) {
-            addLog('error','Error fetching bundled game list');
-        }
-
-        if (fetchError.value) {
-            await message('There was an error fetching the latest game list.' + fetchError.value, {
-                title: 'Game List Fetch Error',
-                kind: 'error',
-                buttons: {
-                    ok: 'OK'
-                }
-            });
-        }
-
-        if (gameListGHMirror.value && gameListGHMirror.value?.length > 0 && isValidGameList(gameListGHMirror.value)) {
-            gameDB.value = gameListGHMirror.value as Game[] || [];
-            addLog('Using game list from GitHub mirror. ' + gameListGHMirror.value.length + ' entries.');
-        } else if (gameListFromDiscord.value && gameListFromDiscord.value?.length > 0 && isValidGameList(gameListFromDiscord.value)) {
-            gameDB.value = gameListFromDiscord.value as Game[] || [];
-            addLog('Using game list from Discord. ' + gameListFromDiscord.value.length + ' entries.');
-        } else {
-            // bundled is always present.
-            addLog('Using bundled game list as fallback.' + bundledGameList.value.length + ' entries.');
-            gameDB.value = bundledGameList.value;
-        }
-
-        // Set a timeout to delay setting allFetchDone to true, to allow UI to update.
-      
-        timeoutId = setTimeout(() => {
-            allFetchDone.value = true;
-        }, 1800);
-
     }
 
-    watch(allFetchDone, (newVal) => {
-        if (newVal && timeoutId) {
-            clearTimeout(timeoutId);
-        }
-    });
-
-    tryOnMounted(async () => {
-        await fetchGameList();
-    });
-
-
-    return {
-        gameListGHMirror,
-        gameListFromDiscord,
-        bundledGameList,
-        fetchError,
-        isReadyGH,
-        isReadyDiscord,
-        isReadyBundled,
-        gameDB,
-        fetchGameList,
-        isLoadingGH,
-        isLoadingDiscord,
-        isLoadingBundled,
-        allFetchDone
-    }
-}
+    return { gameDB, gameById, source, isLoading, loadingStep, fetchError, fetchGameList };
+});

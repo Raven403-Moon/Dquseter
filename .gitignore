@@ -35,3 +35,4 @@ src-tauri/resources/src-darwin
 src-tauri/resources/src-win.exe
 src-tauri/resources/src-linux
 src-tauri/resources/src-macos
+.playwright-mcp/

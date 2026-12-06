@@ -3,8 +3,10 @@ use once_cell::sync::OnceCell;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::process::Child;
 use std::sync::Mutex;
-use tauri::{path::BaseDirectory, AppHandle, Emitter, Listener, Manager};
+use tauri::{path::BaseDirectory, AppHandle, Emitter, Listener, Manager, RunEvent};
 
 mod rpc;
 mod runner;
@@ -14,6 +16,28 @@ static DISCORD_CLIENT: OnceCell<Mutex<Option<rpc::Client>>> = OnceCell::new();
 
 fn get_discord_client() -> &'static Mutex<Option<rpc::Client>> {
     DISCORD_CLIENT.get_or_init(|| Mutex::new(None))
+}
+
+// Dummy game processes started by Dquseter, keyed by PID.
+// Keeping the Child handle lets us stop / health-check a single game precisely,
+// even when several games share the same executable file name (e.g. "game.exe").
+static GAME_PROCESSES: OnceCell<Mutex<HashMap<u32, Child>>> = OnceCell::new();
+
+fn game_processes() -> &'static Mutex<HashMap<u32, Child>> {
+    GAME_PROCESSES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Build a Command that does not flash a console window on Windows.
+fn hidden_command(program: &str) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
 }
 
 fn runner_resource_name() -> &'static str {
@@ -92,7 +116,7 @@ fn make_macos_app_bundle(
     <key>CFBundleExecutable</key>
     <string>{binary_name}</string>
     <key>CFBundleIdentifier</key>
-    <string>me.markterence.discordquestcompleter.dummy</string>
+    <string>app.dquseter.dummy</string>
     <key>CFBundleName</key>
     <string>{display_name}</string>
     <key>CFBundlePackageType</key>
@@ -227,6 +251,8 @@ fn launch_macos_app_bundle(app_bundle_path: &Path, title: &str) -> Result<(), St
     Ok(())
 }
 
+/// Launches the dummy game executable. Returns the PID (0 when the PID is unknown,
+/// e.g. macOS app bundles launched through `open`).
 #[tauri::command(rename_all = "snake_case")]
 async fn run_background_process(
     name: &str,
@@ -234,7 +260,9 @@ async fn run_background_process(
     executable_name: &str,
     path_len: i64,
     app_id: i64,
-) -> Result<String, String> {
+    minimized: Option<bool>,
+    window_mode: Option<String>,
+) -> Result<u32, String> {
     let exe_path = env::current_exe().unwrap_or_default();
     let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new(""));
 
@@ -245,7 +273,7 @@ async fn run_background_process(
         {
             let bundle_path = game_folder_path.join(executable_name);
             launch_macos_app_bundle(&bundle_path, name)?;
-            return Ok("App bundle launched successfully".to_string());
+            return Ok(0);
         }
 
         #[cfg(not(target_os = "macos"))]
@@ -258,6 +286,19 @@ async fn run_background_process(
     let executable_path = launch_executable_path(&game_folder_path, executable_name);
     
     let mut cmd = std::process::Command::new(&executable_path);
+    // window_mode: "visible" | "minimized" | "hidden" (falls back to the legacy flag)
+    let mode = window_mode.unwrap_or_else(|| {
+        if minimized.unwrap_or(false) { "minimized".into() } else { "visible".into() }
+    });
+    match mode.as_str() {
+        "hidden" => {
+            cmd.arg("--hidden");
+        }
+        "minimized" => {
+            cmd.arg("--minimized");
+        }
+        _ => {}
+    }
     cmd.args(["--title", name])
        .current_dir(game_folder_path);
     
@@ -269,9 +310,97 @@ async fn run_background_process(
     }
     
     match cmd.spawn() {
-        Ok(_) => Ok("Process started successfully".to_string()),
+        Ok(child) => {
+            let pid = child.id();
+            game_processes().lock().unwrap().insert(pid, child);
+            Ok(pid)
+        }
         Err(e) => Err(format!("Failed to start process: {}", e)),
     }
+}
+
+/// Stops a single dummy game started by Dquseter.
+#[tauri::command(rename_all = "snake_case")]
+async fn stop_game_pid(pid: u32) -> Result<(), String> {
+    let child = game_processes().lock().unwrap().remove(&pid);
+    match child {
+        Some(mut child) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Ok(())
+        }
+        None => {
+            #[cfg(target_os = "windows")]
+            {
+                let _ = hidden_command("taskkill")
+                    .args(["/F", "/PID", &pid.to_string()])
+                    .output();
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Returns true while the dummy game process is still alive.
+#[tauri::command(rename_all = "snake_case")]
+fn is_game_pid_running(pid: u32) -> bool {
+    let mut map = game_processes().lock().unwrap();
+    match map.get_mut(&pid) {
+        Some(child) => match child.try_wait() {
+            Ok(None) => true,
+            _ => {
+                map.remove(&pid);
+                false
+            }
+        },
+        None => false,
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetThreadExecutionState(es_flags: u32) -> u32;
+}
+
+/// Prevents the PC from sleeping while long batch / marathon runs are active.
+/// Sync command => runs on the main thread, which lives for the whole app,
+/// so the ES_CONTINUOUS state stays in effect until it is cleared.
+#[tauri::command(rename_all = "snake_case")]
+fn set_keep_awake(enabled: bool) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        const ES_CONTINUOUS: u32 = 0x8000_0000;
+        const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+        let flags = if enabled {
+            ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+        } else {
+            ES_CONTINUOUS
+        };
+        unsafe { SetThreadExecutionState(flags) != 0 }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        false
+    }
+}
+
+fn kill_all_games() {
+    if let Some(map) = GAME_PROCESSES.get() {
+        let mut map = map.lock().unwrap();
+        for (_, mut child) in map.drain() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// Stops every dummy game started by Dquseter.
+#[tauri::command(rename_all = "snake_case")]
+async fn stop_all_games() -> Result<(), String> {
+    kill_all_games();
+    Ok(())
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -280,7 +409,7 @@ async fn stop_process(exec_name: String) -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
-        let output = std::process::Command::new("taskkill")
+        let output = hidden_command("taskkill")
             .arg("/F")
             .arg("/IM")
             .arg(&process_name)
@@ -424,15 +553,27 @@ fn connect_to_discord_rpc_3(handle: AppHandle, activity_json: String, action: St
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn fetch_gamelist_gh_mirror() -> tauri::ipc::Response {
-    let res = tauri_plugin_http::reqwest::get("https://markterence.github.io/discord-quest-completer/detectable.json").await;
-    tauri::ipc::Response::new(res.unwrap().text().await.unwrap())
+async fn fetch_gamelist_gh_mirror() -> Result<tauri::ipc::Response, String> {
+    fetch_text("https://markterence.github.io/discord-quest-completer/detectable.json").await
+}
+
+async fn fetch_text(url: &str) -> Result<tauri::ipc::Response, String> {
+    let res = tauri_plugin_http::reqwest::get(url)
+        .await
+        .map_err(|e| format!("Request failed: {}", e))?;
+    if !res.status().is_success() {
+        return Err(format!("Request failed with status {}", res.status()));
+    }
+    let text = res
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read body: {}", e))?;
+    Ok(tauri::ipc::Response::new(text))
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn fetch_gamelist_from_discord() -> tauri::ipc::Response {
-    let res = tauri_plugin_http::reqwest::get("https://discord.com/api/applications/detectable").await;
-    tauri::ipc::Response::new(res.unwrap().text().await.unwrap())
+async fn fetch_gamelist_from_discord() -> Result<tauri::ipc::Response, String> {
+    fetch_text("https://discord.com/api/applications/detectable").await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -447,9 +588,19 @@ pub fn run() {
             stop_process,
             connect_to_discord_rpc_3,
             run_background_process,
+            stop_game_pid,
+            is_game_pid_running,
+            stop_all_games,
+            set_keep_awake,
             fetch_gamelist_gh_mirror,
             fetch_gamelist_from_discord
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            // Don't leave orphaned dummy games running after Dquseter closes.
+            if let RunEvent::Exit = event {
+                kill_all_games();
+            }
+        });
 }

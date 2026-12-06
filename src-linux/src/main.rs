@@ -7,7 +7,7 @@ use std::process;
 fn main() {
     let args: Vec<String> = env::args().collect();
     
-    let mut title = "Discord Quest Completer".to_string();
+    let mut title = "Dquseter".to_string();
     let mut start_hidden = false;
     
     // Parse arguments
@@ -33,7 +33,7 @@ fn main() {
     }
 
     let app = Application::builder()
-        .application_id("me.markterence.discordquestcompleter.runner")
+        .application_id("app.dquseter.runner")
         .build();
 
     let title_clone = title.clone();
@@ -63,7 +63,7 @@ fn build_ui(app: &Application, title_text: &str, start_hidden: bool) {
     vbox.set_margin_end(20);
 
     // App title label
-    let app_label = Label::new(Some("Discord Quest Completer"));
+    let app_label = Label::new(Some("Dquseter"));
     app_label.add_css_class("title-1");
     vbox.append(&app_label);
 
@@ -74,7 +74,7 @@ fn build_ui(app: &Application, title_text: &str, start_hidden: bool) {
     vbox.append(&title_label);
 
     // Description label
-    let desc_label = Label::new(Some("This program is part of the Discord Quest Completer"));
+    let desc_label = Label::new(Some("This program is part of Dquseter"));
     desc_label.set_margin_top(20);
     vbox.append(&desc_label);
 

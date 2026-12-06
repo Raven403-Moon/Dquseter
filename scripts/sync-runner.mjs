@@ -5,7 +5,7 @@ const isWindows = process.platform === "win32";
 const isDarwin = process.platform === "darwin";
 
 function run(command, args) {
-  const result = spawnSync(command, args, { stdio: "inherit", shell: false });
+  const result = spawnSync(command, args, { stdio: "inherit", shell: isWindows });
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }

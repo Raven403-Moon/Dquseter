@@ -2,8 +2,10 @@ import { createGlobalState } from '@vueuse/core'
 import { computed, ComputedRef, Ref, ShallowRef, shallowRef } from 'vue'
 
 export const Pages = {
-    HOME: 'home',
-    PLAYGROUND: 'playground',
+    QUESTS: 'quests',
+    BADGES: 'badges',
+    RUNNING: 'running',
+    SETTINGS: 'settings',
 } as const
 export type Pages = typeof Pages[keyof typeof Pages]
 export interface AppLogObject {
@@ -27,7 +29,7 @@ export interface UseGlobalStateReturn {
 export const useGlobalState = createGlobalState(
   () => {
     // state
-    const page = shallowRef<Pages>(Pages.HOME)
+    const page = shallowRef<Pages>(Pages.QUESTS)
 
     const logs = shallowRef<AppLogObject[]>([])
 
@@ -52,7 +54,8 @@ export const useGlobalState = createGlobalState(
         type = 'info';
       }
       const formattedLog = `${newLog}`;
-      logs.value.push({ type: type as 'info' | 'error' | 'warning' | 'debug', message: formattedLog, timestamp: new Date() });
+      // Replace the array so the shallowRef triggers; keep the last 500 lines.
+      logs.value = [...logs.value, { type: type as 'info' | 'error' | 'warning' | 'debug', message: formattedLog, timestamp: new Date() }].slice(-500);
     }
 
     function clearLogs() {

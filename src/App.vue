@@ -1,21 +1,35 @@
 <script setup lang="ts">
+import { onMounted } from 'vue';
 import MainLayout from './components/MainLayout.vue';
+import ToastStack from './components/ToastStack.vue';
+import OnboardingDialog from './components/OnboardingDialog.vue';
 import { Pages, useGlobalState } from './composables/app-state';
-import HomeView from './pages/HomeView.vue';
-import Playground from './pages/Playground.vue';
+import { useGameDB } from './composables/fetch-gamelist';
+import { useSessions } from './composables/sessions';
+import { useResolvedTheme } from './composables/theme';
+import QuestsView from './pages/QuestsView.vue';
+import BadgesView from './pages/BadgesView.vue';
+import RunningView from './pages/RunningView.vue';
+import SettingsView from './pages/SettingsView.vue';
 
-const appState = useGlobalState();
-const { page } = appState;
+const { page } = useGlobalState();
+const { fetchGameList } = useGameDB();
+// Start the session manager (ticker + health checks) once for the whole app.
+useSessions();
+// Apply light/dark theme + <html lang> globally.
+useResolvedTheme();
 
+onMounted(() => fetchGameList());
 </script>
 
 <template>
-  <MainLayout>
-    <HomeView v-show="page === Pages.HOME"/>
-    <Playground v-show="page === Pages.PLAYGROUND"/>
-  </MainLayout>
+    <MainLayout>
+        <!-- v-show keeps scroll position / search state when switching pages -->
+        <QuestsView v-show="page === Pages.QUESTS" />
+        <BadgesView v-show="page === Pages.BADGES" />
+        <RunningView v-show="page === Pages.RUNNING" />
+        <SettingsView v-show="page === Pages.SETTINGS" />
+    </MainLayout>
+    <ToastStack />
+    <OnboardingDialog />
 </template>
-
-<style>
-/* Global styles are managed by Tailwind CSS */
-</style>
