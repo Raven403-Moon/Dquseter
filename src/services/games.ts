@@ -6,8 +6,14 @@ import { useStore } from '@/composables/store';
 
 const ILLEGAL_PATH_CHARS = ['>', '<', ':', '"', '|', '?', '*'];
 
+/**
+ * Executable names come from a remote list, so only accept plain relative paths:
+ * no illegal chars (incl. ':' drive letters), no absolute/UNC paths, no '.'/'..' segments.
+ */
 function isValidPath(name: string) {
-    return !ILLEGAL_PATH_CHARS.some(char => name.includes(char));
+    if (ILLEGAL_PATH_CHARS.some(char => name.includes(char))) return false;
+    if (/^[\\/]/.test(name)) return false;
+    return name.split(/\\|\//).filter(Boolean).every(seg => seg !== '.' && seg !== '..');
 }
 
 const currentOS = getCurrentOS();

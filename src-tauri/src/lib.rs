@@ -64,13 +64,29 @@ fn bundle_binary_name(app_name: &str) -> String {
         .to_string()
 }
 
-fn game_folder_path(exe_dir: &Path, path: &str, app_id: i64) -> PathBuf {
-    let normalized_path = Path::new(path).to_string_lossy().to_string();
+/// Builds `<exe_dir>/games/<app_id>/<path>`. `path` comes from a remote game list,
+/// so only plain relative components are allowed (no `..`, root, or drive/UNC prefix).
+fn game_folder_path(exe_dir: &Path, path: &str, app_id: i64) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let mut folder = exe_dir.join("games").join(app_id.to_string());
+    for component in Path::new(path).components() {
+        match component {
+            Component::Normal(part) => folder.push(part),
+            Component::CurDir => {}
+            _ => return Err(format!("Invalid game path: {}", path)),
+        }
+    }
+    Ok(folder)
+}
 
-    exe_dir
-        .join("games")
-        .join(app_id.to_string())
-        .join(normalized_path)
+/// The executable name must be a single plain file name.
+fn validate_executable_name(name: &str) -> Result<(), String> {
+    use std::path::Component;
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(()),
+        _ => Err(format!("Invalid executable name: {}", name)),
+    }
 }
 
 fn resolve_runner_template(handle: &AppHandle) -> Result<PathBuf, String> {
@@ -174,7 +190,8 @@ async fn create_fake_game(
     let exe_path: std::path::PathBuf = env::current_exe().unwrap_or_default();
     let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new(""));
 
-    let game_folder_path = game_folder_path(exe_dir, path, app_id);
+    validate_executable_name(executable_name)?;
+    let game_folder_path = game_folder_path(exe_dir, path, app_id)?;
 
     println!("Game folder path: {:?}", game_folder_path);
     println!(
@@ -266,7 +283,8 @@ async fn run_background_process(
     let exe_path = env::current_exe().unwrap_or_default();
     let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new(""));
 
-    let game_folder_path = game_folder_path(exe_dir, path, app_id);
+    validate_executable_name(executable_name)?;
+    let game_folder_path = game_folder_path(exe_dir, path, app_id)?;
 
     if is_app_bundle(executable_name) {
         #[cfg(target_os = "macos")]
