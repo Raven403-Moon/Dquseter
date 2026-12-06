@@ -135,7 +135,7 @@ function onPrimary() {
                     @change="chooseExe(($event.target as HTMLSelectElement).value)">
                     <option v-for="e in exeOptions" :key="e.name" :value="e.name">{{ exeLabel(e) }}</option>
                 </select>
-                <p v-else class="mt-0.5 truncate text-[13px]" :class="exe ? 'text-dq-muted' : 'text-dq-yellow'"
+                <p v-else class="mt-0.5 truncate text-[13px] text-dq-muted"
                     :title="exe ? exe.name : t('card.noExeHint')">
                     {{ exe ? t('card.runHint', { exe: exeFile }) : t('card.noExe') }}
                 </p>
@@ -162,10 +162,10 @@ function onPrimary() {
             <button v-else-if="completed" class="dq-btn-success" :disabled="busy" @click="onPrimary">
                 <DqIcon name="check" :size="16" /> {{ t('card.again') }}
             </button>
-            <button v-else class="dq-btn-primary" :disabled="busy || !exe || !inApp"
+            <button v-else class="dq-btn-primary" :disabled="busy || !inApp"
                 :title="!inApp ? t('card.needApp') : !exe ? t('card.noExeHint') : undefined" @click="onPrimary">
                 <DqIcon name="gamepad" :size="18" />
-                {{ busy ? t('card.starting') : !exe ? t('card.cantDetect') : t('card.start') }}
+                {{ busy ? t('card.starting') : t('card.start') }}
             </button>
         </div>
     </article>

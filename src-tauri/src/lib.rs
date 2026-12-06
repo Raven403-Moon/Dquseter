@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use tauri::{path::BaseDirectory, AppHandle, Emitter, Listener, Manager, RunEvent};
 
 mod rpc;
+mod rpc_ipc;
 mod runner;
 
 // Global static instance of the Discord client
@@ -344,6 +345,7 @@ async fn run_background_process(
 /// Stops a single dummy game started by Dquseter.
 #[tauri::command(rename_all = "snake_case")]
 async fn stop_game_pid(pid: u32) -> Result<(), String> {
+    rpc_ipc::detach(pid);
     let child = game_processes().lock().unwrap().remove(&pid);
     match child {
         Some(mut child) => {
@@ -409,6 +411,7 @@ fn set_keep_awake(enabled: bool) -> bool {
 }
 
 fn kill_all_games() {
+    rpc_ipc::detach_all();
     if let Some(map) = GAME_PROCESSES.get() {
         let mut map = map.lock().unwrap();
         for (_, mut child) in map.drain() {
@@ -416,6 +419,15 @@ fn kill_all_games() {
             let _ = child.wait();
         }
     }
+}
+
+/// Shows the dummy `pid` as playing Discord application `app_id` over local RPC.
+/// Used for games Discord registers without executables (store-detected games).
+#[tauri::command(rename_all = "snake_case")]
+async fn rpc_attach(app_id: String, pid: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || rpc_ipc::attach(&app_id, pid))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Stops every dummy game started by Dquseter.
@@ -613,6 +625,7 @@ pub fn run() {
             stop_game_pid,
             is_game_pid_running,
             stop_all_games,
+            rpc_attach,
             set_keep_awake,
             fetch_gamelist_gh_mirror,
             fetch_gamelist_from_discord

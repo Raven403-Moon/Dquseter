@@ -66,6 +66,19 @@ export function toLaunchTarget(exe: GameExecutable): LaunchTarget {
 export interface LaunchResult {
     pid: number;
     filename: string;
+    /** True when Discord is told about the game over RPC instead of by exe name. */
+    rpc: boolean;
+}
+
+/**
+ * Dummy used for games Discord registers without executables (it detects them
+ * through Steam/Xbox/Epic). Discord can't match these by process name, so the
+ * dummy announces itself over local RPC with the game's application id instead.
+ */
+function rpcLaunchTarget(game: Game): LaunchTarget {
+    const base = game.name.replace(/[^A-Za-z0-9]+/g, '').slice(0, 40) || 'game';
+    const filename = `${base}.exe`;
+    return { path: '', filename, segments: 1, raw: filename };
 }
 
 /** Creates (or refreshes) the dummy executable and launches it. */
@@ -76,10 +89,8 @@ export async function launchGame(game: Game, opts: { windowMode?: WindowMode } =
         throw new Error(t('error.notApp'));
     }
     const exe = pickExecutable(game);
-    if (!exe) {
-        throw new Error(t('error.noExe', { name: game.name }));
-    }
-    const target = toLaunchTarget(exe);
+    const useRpc = !exe;
+    const target = exe ? toLaunchTarget(exe) : rpcLaunchTarget(game);
     const appId = String(game.id);
 
     try {
@@ -104,7 +115,16 @@ export async function launchGame(game: Game, opts: { windowMode?: WindowMode } =
         window_mode: opts.windowMode ?? 'visible',
     });
 
-    return { pid, filename: target.filename };
+    if (useRpc) {
+        try {
+            await invoke('rpc_attach', { app_id: appId, pid });
+        } catch (err) {
+            await invoke('stop_game_pid', { pid }).catch(() => undefined);
+            throw new Error(t('error.rpcFailed', { msg: err instanceof Error ? err.message : String(err) }));
+        }
+    }
+
+    return { pid, filename: target.filename, rpc: useRpc };
 }
 
 export async function stopGame(pid: number, filename: string) {
