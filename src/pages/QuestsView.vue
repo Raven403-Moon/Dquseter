@@ -45,10 +45,17 @@ const baseList = computed(() => {
     return gameDB.value.filter(g => (!s.onlyLaunchable || isLaunchable(g)) && !(s.hideAdult && isAdult(g)));
 });
 
+// Search also covers games Discord detects without an executable (e.g. Subnautica 2),
+// so they show up with a "not detectable" note instead of silently missing.
+const searchList = computed(() => {
+    const s = store.settings.value;
+    return gameDB.value.filter(g => !(s.hideAdult && isAdult(g)));
+});
+
 const IGNORED = /[©™®]/g;
 const fuse = computed(
     () =>
-        new Fuse(baseList.value, {
+        new Fuse(searchList.value, {
             keys: [
                 { name: 'name', weight: 0.7 },
                 { name: 'aliases', weight: 0.2 },

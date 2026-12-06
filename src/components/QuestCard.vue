@@ -4,7 +4,8 @@ import type { Game } from '@/types/types';
 import { useSessions } from '@/composables/sessions';
 import { useStore } from '@/composables/store';
 import {
-    formatDuration, formatHours, gameCoverUrl, gameGradient, gameIconUrl, pickExecutable, themeLabel,
+    formatDuration, formatHours, gameCoverUrl, gameGradient, gameIconUrl, launchableExecutables, OS_LABELS,
+    pickExecutable, themeLabel,
 } from '@/services/games';
 import { isTauriApp } from '@/constants/constants';
 import { t, type MessageKey } from '@/i18n';
@@ -23,6 +24,17 @@ const cover = computed(() => (coverFailed.value ? null : gameCoverUrl(props.game
 const icon = computed(() => (iconFailed.value ? null : gameIconUrl(props.game, 128)));
 const exe = computed(() => pickExecutable(props.game));
 const exeFile = computed(() => exe.value?.name.split(/\\|\//).pop() ?? '');
+
+const exeOptions = computed(() => launchableExecutables(props.game));
+
+function exeLabel(e: { name: string; os: string; is_launcher: boolean }) {
+    const os = OS_LABELS[e.os] ?? e.os;
+    return `${os} · ${e.name}${e.is_launcher ? ` (${t('card.launcher')})` : ''}`;
+}
+
+function chooseExe(name: string) {
+    store.exeChoice.value = { ...store.exeChoice.value, [props.game.id]: name };
+}
 
 const session = computed(() => sessions.sessions.value[props.game.id]);
 const running = computed(() => !!session.value);
@@ -88,10 +100,10 @@ function onPrimary() {
         <!-- Meta row -->
         <div class="flex items-center justify-between gap-2 px-3 pt-2 text-[13px]">
             <span class="flex min-w-0 items-center gap-1 text-dq-muted">
-                <span class="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-dq-green text-white">
+                <span v-if="exe" class="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-dq-green text-white">
                     <DqIcon name="check" :size="10" />
                 </span>
-                <span class="truncate">{{ t('card.detectable') }}{{ genre ? ` · ${genre}` : '' }}</span>
+                <span class="truncate">{{ exe ? t('card.detectable') : t('card.notDetectable') }}{{ genre ? ` · ${genre}` : '' }}</span>
             </span>
             <span v-if="stat && stat.seconds > 0" class="shrink-0 text-dq-muted">{{ formatHours(stat.seconds) }}</span>
         </div>
@@ -117,7 +129,14 @@ function onPrimary() {
                         class="flex items-center gap-0.5 rounded bg-dq-blurple/20 px-1.5 py-0.5 text-[11px] font-bold text-dq-quest">
                         <DqIcon name="layers" :size="11" />{{ t('card.counted') }}</span>
                 </div>
-                <p class="mt-0.5 truncate text-[13px] text-dq-muted" :title="exe?.name">
+                <select v-if="exeOptions.length > 1" :value="exe?.name" :disabled="running || busy"
+                    :title="t('card.pickExe')"
+                    class="mt-1 w-full truncate rounded bg-dq-bg-3 px-1.5 py-1 text-[12px] text-dq-text outline-none focus-visible:ring-2 focus-visible:ring-dq-blurple disabled:opacity-60"
+                    @change="chooseExe(($event.target as HTMLSelectElement).value)">
+                    <option v-for="e in exeOptions" :key="e.name" :value="e.name">{{ exeLabel(e) }}</option>
+                </select>
+                <p v-else class="mt-0.5 truncate text-[13px]" :class="exe ? 'text-dq-muted' : 'text-dq-yellow'"
+                    :title="exe ? exe.name : t('card.noExeHint')">
                     {{ exe ? t('card.runHint', { exe: exeFile }) : t('card.noExe') }}
                 </p>
             </div>
@@ -135,12 +154,8 @@ function onPrimary() {
             </div>
         </div>
 
-        <!-- Actions -->
-        <div class="grid grid-cols-2 gap-2 px-3 pb-3 [&>button]:min-w-0 [&>button]:px-2">
-            <button class="dq-btn-secondary" @click="store.toggleFavorite(game.id)">
-                <DqIcon name="star" :size="16" :filled="isFavorite" />
-                {{ isFavorite ? t('card.favorited') : t('card.favorite') }}
-            </button>
+        <!-- Actions (favorite is the star on the cover) -->
+        <div class="px-3 pb-3 [&>button]:w-full">
             <button v-if="running" class="dq-btn-danger" :disabled="busy" @click="onPrimary">
                 <DqIcon name="stop" :size="16" /> {{ t('card.stop') }}
             </button>
@@ -148,9 +163,9 @@ function onPrimary() {
                 <DqIcon name="check" :size="16" /> {{ t('card.again') }}
             </button>
             <button v-else class="dq-btn-primary" :disabled="busy || !exe || !inApp"
-                :title="inApp ? undefined : t('card.needApp')" @click="onPrimary">
+                :title="!inApp ? t('card.needApp') : !exe ? t('card.noExeHint') : undefined" @click="onPrimary">
                 <DqIcon name="gamepad" :size="18" />
-                {{ busy ? t('card.starting') : t('card.start') }}
+                {{ busy ? t('card.starting') : !exe ? t('card.cantDetect') : t('card.start') }}
             </button>
         </div>
     </article>

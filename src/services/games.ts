@@ -19,13 +19,27 @@ function isValidPath(name: string) {
 const currentOS = getCurrentOS();
 const sep = currentOS === EXECUTABLE_OS.WINDOWS ? '\\' : '/';
 
+/** All executables Dquseter can create for a game, current OS first, launchers last. */
+export function launchableExecutables(game: Game): GameExecutable[] {
+    const valid = (game.executables ?? []).filter(e => e?.name && isValidPath(e.name));
+    const rank = (e: GameExecutable) => (e.os === currentOS ? 0 : 2) + (e.is_launcher ? 1 : 0);
+    return [...valid].sort((a, b) => rank(a) - rank(b));
+}
+
+export const OS_LABELS: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
+
 /**
  * Picks the executable Dquseter should impersonate for a game.
- * Prefers a non-launcher executable for the current OS; falls back to any
- * valid executable (Discord sometimes only registers the win32 name).
+ * Uses the user's choice if set; otherwise prefers a non-launcher executable
+ * for the current OS and falls back to any valid executable.
  */
 export function pickExecutable(game: Game): GameExecutable | null {
     const valid = (game.executables ?? []).filter(e => e?.name && isValidPath(e.name));
+    const chosen = useStore().exeChoice.value[game.id];
+    if (chosen) {
+        const match = valid.find(e => e.name === chosen);
+        if (match) return match;
+    }
     const forOS = valid.filter(e => e.os === currentOS);
     const pool = forOS.length > 0 ? forOS : valid;
     return pool.find(e => !e.is_launcher) ?? pool[0] ?? null;
@@ -66,7 +80,7 @@ export async function launchGame(game: Game, opts: { windowMode?: WindowMode } =
         throw new Error(t('error.noExe', { name: game.name }));
     }
     const target = toLaunchTarget(exe);
-    const appId = Number(game.id);
+    const appId = String(game.id);
 
     try {
         await invoke('create_fake_game', {

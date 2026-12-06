@@ -59,6 +59,8 @@ export const useStore = createGlobalState(() => {
     const favorites = useStorage<string[]>('dquseter.favorites', [], localStorage);
     const recent = useStorage<string[]>('dquseter.recent', [], localStorage);
     const marathonGameIds = useStorage<string[]>('dquseter.marathon', [], localStorage);
+    /** Executable (full Discord name) the user picked per game id. */
+    const exeChoice = useStorage<Record<string, string>>('dquseter.exeChoice', {}, localStorage);
 
     const favoriteSet = computed(() => new Set(favorites.value));
 
@@ -112,6 +114,7 @@ export const useStore = createGlobalState(() => {
         settings,
         stats,
         favorites,
+        exeChoice,
         favoriteSet,
         recent,
         marathonGameIds,

@@ -32,7 +32,17 @@ wchar_t* FindStringW(const wchar_t* str, const wchar_t* substr) {
     return NULL;
 }
 
+BOOL g_ghost = FALSE; // background mode: shown off-screen as a tool window
+
 void ToggleWindow(HWND hWnd) {
+    if (g_ghost) {
+        // Bring the off-screen window into view. Never SW_HIDE it in background mode:
+        // Discord stops counting the game once the window is hidden.
+        g_ghost = FALSE;
+        SetWindowPos(hWnd, HWND_TOP, 200, 200, 0, 0, SWP_NOSIZE);
+        SetForegroundWindow(hWnd);
+        return;
+    }
     if (IsWindowVisible(hWnd)) {
         ShowWindow(hWnd, SW_HIDE);
     }
@@ -73,7 +83,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (lParam == WM_RBUTTONUP) {
             POINT cur; GetCursorPos(&cur);
             HMENU hMenu = CreatePopupMenu();
-            InsertMenuW(hMenu, 0, MF_BYPOSITION | MF_STRING, ID_TRAY_TOGGLE, IsWindowVisible(hWnd) ? L"Hide" : L"Show");
+            InsertMenuW(hMenu, 0, MF_BYPOSITION | MF_STRING, ID_TRAY_TOGGLE, (IsWindowVisible(hWnd) && !g_ghost) ? L"Hide" : L"Show");
             InsertMenuW(hMenu, 2, MF_SEPARATOR, 0, NULL);
             InsertMenuW(hMenu, 3, MF_BYPOSITION | MF_STRING, ID_TRAY_EXIT, L"Exit");
             SetForegroundWindow(hWnd);
@@ -161,13 +171,20 @@ extern "C" void mainEntryPoint() {
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClassW(&wc);
 
+    BOOL hidden = FindStringW(lpCmdLine, L"--hidden") != NULL;
     HWND hWnd = f_CreateWindowExW(0, wc.lpszClassName, g_szGameName, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, 415, 240, NULL, NULL, hInst, NULL);
     // Window mode chosen in Dquseter settings:
-    //   --hidden    : no window at all, only the tray icon (background mode)
+    //   --hidden    : background mode. Discord ignores processes whose window is never
+    //                 shown or is layered/transparent (tested), so the window IS shown,
+    //                 but off-screen and as a tool window (no taskbar / Alt-Tab entry).
     //   --minimized : minimized to the taskbar without stealing focus
     //   (default)   : normal visible window
-    if (FindStringW(lpCmdLine, L"--hidden")) {
-        // Never shown; double-click the tray icon to reveal it.
+    if (hidden) {
+        LONG_PTR ex = GetWindowLongPtrW(hWnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hWnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW);
+        g_ghost = TRUE;
+        SetWindowPos(hWnd, HWND_BOTTOM, -32000, -32000, 415, 240, SWP_NOACTIVATE);
+        ShowWindow(hWnd, SW_SHOWNOACTIVATE);
     } else if (FindStringW(lpCmdLine, L"--minimized")) {
         ShowWindow(hWnd, SW_SHOWMINNOACTIVE);
     } else {

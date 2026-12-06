@@ -66,9 +66,13 @@ fn bundle_binary_name(app_name: &str) -> String {
 
 /// Builds `<exe_dir>/games/<app_id>/<path>`. `path` comes from a remote game list,
 /// so only plain relative components are allowed (no `..`, root, or drive/UNC prefix).
-fn game_folder_path(exe_dir: &Path, path: &str, app_id: i64) -> Result<PathBuf, String> {
+fn game_folder_path(exe_dir: &Path, path: &str, app_id: &str) -> Result<PathBuf, String> {
     use std::path::Component;
-    let mut folder = exe_dir.join("games").join(app_id.to_string());
+    // Discord snowflake ids exceed JS Number precision, so the id arrives as a string.
+    if app_id.is_empty() || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("Invalid app id: {}", app_id));
+    }
+    let mut folder = exe_dir.join("games").join(app_id);
     for component in Path::new(path).components() {
         match component {
             Component::Normal(part) => folder.push(part),
@@ -182,7 +186,7 @@ async fn create_fake_game(
     path: &str,
     executable_name: &str,
     path_len: i64,
-    app_id: i64,
+    app_id: &str,
     display_name: Option<String>,
 ) -> Result<String, String> {
     // Must create in the same directory as the executable to avoid permission issues
@@ -276,7 +280,7 @@ async fn run_background_process(
     path: &str,
     executable_name: &str,
     path_len: i64,
-    app_id: i64,
+    app_id: &str,
     minimized: Option<bool>,
     window_mode: Option<String>,
 ) -> Result<u32, String> {
