@@ -10,6 +10,7 @@ use tauri::{path::BaseDirectory, AppHandle, Emitter, Listener, Manager, RunEvent
 
 mod rpc;
 mod rpc_ipc;
+mod quest_api;
 mod runner;
 
 // Global static instance of the Discord client
@@ -430,6 +431,18 @@ async fn rpc_attach(app_id: String, pid: u32) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Advanced feature: calls an allow-listed Discord quest endpoint with the user's token.
+#[tauri::command(rename_all = "snake_case")]
+async fn quest_api_call(
+    token: String,
+    proxy: Option<String>,
+    method: String,
+    path: String,
+    body: Option<String>,
+) -> Result<String, String> {
+    quest_api::call(&token, proxy.as_deref(), &method, &path, body).await
+}
+
 /// Stops every dummy game started by Dquseter.
 #[tauri::command(rename_all = "snake_case")]
 async fn stop_all_games() -> Result<(), String> {
@@ -626,6 +639,7 @@ pub fn run() {
             is_game_pid_running,
             stop_all_games,
             rpc_attach,
+            quest_api_call,
             set_keep_awake,
             fetch_gamelist_gh_mirror,
             fetch_gamelist_from_discord

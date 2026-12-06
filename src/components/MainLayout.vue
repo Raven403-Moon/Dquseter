@@ -20,6 +20,7 @@ const nav: { id: Pages; label: MessageKey; icon: keyof typeof ICONS }[] = [
     { id: Pages.QUESTS, label: 'nav.quests', icon: 'compass' },
     { id: Pages.BADGES, label: 'nav.badges', icon: 'trophy' },
     { id: Pages.RUNNING, label: 'nav.running', icon: 'activity' },
+    { id: Pages.ADVANCED, label: 'nav.advanced', icon: 'video' },
     { id: Pages.SETTINGS, label: 'nav.settings', icon: 'settings' },
 ];
 

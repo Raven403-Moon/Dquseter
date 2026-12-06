@@ -5,6 +5,7 @@ export const Pages = {
     QUESTS: 'quests',
     BADGES: 'badges',
     RUNNING: 'running',
+    ADVANCED: 'advanced',
     SETTINGS: 'settings',
 } as const
 export type Pages = typeof Pages[keyof typeof Pages]

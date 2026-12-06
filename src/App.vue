@@ -11,6 +11,7 @@ import QuestsView from './pages/QuestsView.vue';
 import BadgesView from './pages/BadgesView.vue';
 import RunningView from './pages/RunningView.vue';
 import SettingsView from './pages/SettingsView.vue';
+import AdvancedView from './pages/AdvancedView.vue';
 
 const { page } = useGlobalState();
 const { fetchGameList } = useGameDB();
@@ -28,6 +29,7 @@ onMounted(() => fetchGameList());
         <QuestsView v-show="page === Pages.QUESTS" />
         <BadgesView v-show="page === Pages.BADGES" />
         <RunningView v-show="page === Pages.RUNNING" />
+        <AdvancedView v-show="page === Pages.ADVANCED" />
         <SettingsView v-show="page === Pages.SETTINGS" />
     </MainLayout>
     <ToastStack />
